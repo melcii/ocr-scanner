@@ -1,0 +1,155 @@
+Activity Resolver Table:
+  Full MIME Types:
+      image/*:
+        20d358f org.localocr.scanner/.MainActivity filter ffd1425
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "image"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+  Wild MIME Types:
+      image:
+        20d358f org.localocr.scanner/.MainActivity filter ffd1425
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "image"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+  Non-Data Actions:
+      android.intent.action.MAIN:
+        20d358f org.localocr.scanner/.MainActivity filter 18b901c
+          Action: "android.intent.action.MAIN"
+          Category: "android.intent.category.LAUNCHER"
+
+  MIME Typed Actions:
+      android.intent.action.SEND:
+        20d358f org.localocr.scanner/.MainActivity filter ffd1425
+          Action: "android.intent.action.SEND"
+          Category: "android.intent.category.DEFAULT"
+          StaticType: "image"
+          mPriority=0, mOrder=0, mHasStaticPartialTypes=true, mHasDynamicPartialTypes=false
+
+Receiver Resolver Table:
+  Non-Data Actions:
+      android.intent.action.BOOT_COMPLETED:
+        48309fa org.localocr.scanner/.BootReceiver filter a319bab
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.intent.action.MY_PACKAGE_REPLACED"
+      android.intent.action.MY_PACKAGE_REPLACED:
+        48309fa org.localocr.scanner/.BootReceiver filter a319bab
+          Action: "android.intent.action.BOOT_COMPLETED"
+          Action: "android.intent.action.MY_PACKAGE_REPLACED"
+
+Domain verification status:
+
+Permissions:
+  Permission [org.localocr.scanner.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION] (2c97dfd):
+    sourcePackage=org.localocr.scanner
+    uid=10209 gids=[] type=0 prot=signature
+    perm=PermissionInfo{2dbeaf2 org.localocr.scanner.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION}
+    flags=0x0
+
+Registered ContentProviders:
+  org.localocr.scanner/.CaptureProvider:
+    Provider{264f543 org.localocr.scanner/.CaptureProvider}
+  org.localocr.scanner/com.google.mlkit.common.internal.MlKitInitProvider:
+    Provider{c8907c0 org.localocr.scanner/com.google.mlkit.common.internal.MlKitInitProvider}
+  org.localocr.scanner/androidx.startup.InitializationProvider:
+    Provider{534fcf9 org.localocr.scanner/androidx.startup.InitializationProvider}
+
+ContentProvider Authorities:
+  [org.localocr.scanner.capture]:
+    Provider{264f543 org.localocr.scanner/.CaptureProvider}
+      applicationInfo=ApplicationInfo{e39c43e org.localocr.scanner}
+  [org.localocr.scanner.mlkitinitprovider]:
+    Provider{c8907c0 org.localocr.scanner/com.google.mlkit.common.internal.MlKitInitProvider}
+      applicationInfo=ApplicationInfo{e57a29f org.localocr.scanner}
+  [org.localocr.scanner.androidx-startup]:
+    Provider{534fcf9 org.localocr.scanner/androidx.startup.InitializationProvider}
+      applicationInfo=ApplicationInfo{4d6dfec org.localocr.scanner}
+
+Key Set Manager:
+  [org.localocr.scanner]
+      Signing KeySets: 59
+
+Packages:
+  Package [org.localocr.scanner] (836978d):
+    appId=10209
+    pkg=Package{43f6fb5 org.localocr.scanner}
+    codePath=/data/app/~~4Tq5v39kBagtjsYDeSN51g==/org.localocr.scanner-IgilZUNL9uUJulRjvgFC4A==
+    resourcePath=/data/app/~~4Tq5v39kBagtjsYDeSN51g==/org.localocr.scanner-IgilZUNL9uUJulRjvgFC4A==
+    legacyNativeLibraryDir=/data/app/~~4Tq5v39kBagtjsYDeSN51g==/org.localocr.scanner-IgilZUNL9uUJulRjvgFC4A==/lib
+    extractNativeLibs=false
+    primaryCpuAbi=x86_64
+    secondaryCpuAbi=null
+    cpuAbiOverride=null
+    versionCode=4 minSdk=24 targetSdk=37
+    minExtensionVersions=[]
+    versionName=2.0
+    hiddenApiEnforcementPolicy=2
+    usesNonSdkApi=false
+    splits=[base]
+    apkSigningVersion=3
+    flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    privateFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE ALLOW_AUDIO_PLAYBACK_CAPTURE PARTIALLY_DIRECT_BOOT_AWARE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+    forceQueryable=false
+    scannedAsStoppedSystemApp=false
+    supportsScreens=[small, medium, large, xlarge, resizeable, anyDensity]
+    timeStamp=2026-12-03 17:32:46
+    lastUpdateTime=2026-12-03 17:32:46
+    installerPackageName=null
+    installerPackageUid=-1
+    initiatingPackageName=com.android.shell
+    originatingPackageName=null
+    packageSource=1
+    appMetadataFilePath=null
+    appMetadataSource=0
+    signatures=PackageSignatures{711d2b4 version:3, signatures:[2c9b57e6], past signatures:[]}
+    installPermissionsFixed=false
+    pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+    privatePkgFlags=[ PRIVATE_FLAG_ACTIVITIES_RESIZE_MODE_RESIZEABLE ALLOW_AUDIO_PLAYBACK_CAPTURE PARTIALLY_DIRECT_BOOT_AWARE PRIVATE_FLAG_ALLOW_NATIVE_HEAP_POINTER_TAGGING ]
+    apexModuleName=null
+    declared permissions:
+      org.localocr.scanner.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: prot=signature
+    requested permissions:
+      android.permission.POST_NOTIFICATIONS
+      android.permission.READ_MEDIA_VISUAL_USER_SELECTED
+      android.permission.RECEIVE_BOOT_COMPLETED
+      org.localocr.scanner.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
+      android.permission.READ_MEDIA_IMAGES
+      android.permission.ACCESS_NETWORK_STATE
+    install permissions:
+      android.permission.RECEIVE_BOOT_COMPLETED: granted=true
+      org.localocr.scanner.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: granted=true
+      android.permission.ACCESS_NETWORK_STATE: granted=true
+    User 0: ceDataInode=352462 deDataInode=57702 installed=true hidden=false suspended=false distractionFlags=0 stopped=true notLaunched=true enabled=0 instant=false virtual=false quarantined=false
+      installReason=0
+      dataDir=/data/user/0/org.localocr.scanner
+      firstInstallTime=2026-12-03 17:32:46
+      uninstallReason=0
+      runtime permissions:
+
+Queries:
+  system apps queryable: false
+  queries via forceQueryable:
+  queries via package name:
+  queries via component:
+    com.google.android.settings.intelligence:
+      org.localocr.scanner
+    com.google.android.apps.maps:
+      org.localocr.scanner
+    com.google.android.apps.photos:
+      org.localocr.scanner
+  queryable via interaction:
+    User 0:
+  queryable via uses-library:
+
+Dexopt state:
+  [org.localocr.scanner]
+    path: /data/app/~~4Tq5v39kBagtjsYDeSN51g==/org.localocr.scanner-IgilZUNL9uUJulRjvgFC4A==/base.apk
+      x86_64: [status=verify] [reason=install] [primary-abi]
+        [location is /data/app/~~4Tq5v39kBagtjsYDeSN51g==/org.localocr.scanner-IgilZUNL9uUJulRjvgFC4A==/oat/x86_64/base.odex]
+
+Compiler stats:
+  [org.localocr.scanner]
+     base.apk - 388

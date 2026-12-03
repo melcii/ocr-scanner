@@ -1,0 +1,18 @@
+OK: no INTERNET permission
+--- sample: 15 words · 7.9s
+Hello from the offline 0CR Scanner.
+
+Bugün hava çok güzel, Istanbul'dayız.
+
+Invoice #4521 total: $128.40
+
+--- dark-screenshot: 26 words · 2.7s
+Meeting moved to Thursday 3:30 PM
+
+Room B-214, bring the signed contract
+
+Kargonuz yola çıkt: TR-88412-İZM
+Tahmini teslimat: 5 Aralik, Perşembe
+
+Total due: $1,284.90 Order #A7731
+
