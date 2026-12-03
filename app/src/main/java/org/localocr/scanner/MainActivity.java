@@ -11,93 +11,197 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PersistableBundle;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.FrameLayout;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+
+import java.io.File;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Thin native shell around a local web UI.
+ * Native UI + Google ML Kit on-device text recognition (Latin script: English, Turkish, …).
  *
- * The OCR engine (Tesseract compiled to WebAssembly) and its language models ship in the
- * APK's assets and are served to the WebView from a virtual https origin. Every request to
- * any other host is refused, so images and text never leave the device.
- *
- * Built for Android 17 (API 37): edge-to-edge insets, predictive back, system photo picker,
- * no backups/device transfer of app data, and a locked-down WebView.
+ * The app has NO internet permission, so Android itself blocks every connection — the
+ * recognition model is bundled in the APK and runs entirely on the phone.
  */
 public class MainActivity extends Activity {
 
-    private static final String HOST = "appassets.local";
-    private static final String START_URL = "https://" + HOST + "/index.html";
-    private static final int REQ_FILE = 1;
-    private static final int REQ_CAMERA = 2;
+    private static final int REQ_PICK = 1;
+    private static final int REQ_CAPTURE = 2;
     private static final int REQ_ALERTS = 3;
-    private static final String SHARED_PREFIX = "/shared/";
+    private static final int MAX_SIDE = 3200;          // plenty for OCR, keeps memory in check
     private static final int MAX_SHARE_CHARS = 100_000;
 
-    private FrameLayout root;
-    private WebView web;
-    private ValueCallback<Uri[]> fileCallback;
-    private PermissionRequest pendingPermission;
+    private ImageView preview;
+    private View empty, progress;
+    private ImageButton rotateBtn;
+    private TextView meta, alertMsg;
+    private EditText out;
+    private Switch alertSwitch;
+    private boolean settingSwitch = false;
 
-    // Predictive back (API 33+): only intercept back while the in-app camera is open,
-    // otherwise let the system play its back-to-home animation.
-    private Object cameraBackCallback; // OnBackInvokedCallback, typed as Object for API < 33
-    private boolean cameraOpen = false;
-
-    // Image handed to us by Share or by a screenshot notification. Served to the page at
-    // https://appassets.local/shared/<token>, read straight from the content URI (no copy).
-    private volatile Uri sharedUri;
-    private volatile int sharedToken = 0;
-    private boolean pageLoaded = false;
-    private boolean sharedPending = false;
+    private final ExecutorService bg = Executors.newSingleThreadExecutor();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private TextRecognizer recognizer;
+    private Bitmap current;
+    private int rotation = 0;
+    private boolean busy = false;
+    private int generation = 0; // ignores results from an image that was replaced mid-scan
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        boolean dark = isDarkMode();
-        int bg = Color.parseColor(dark ? "#0f1115" : "#f4f5f8");
+        setContentView(R.layout.activity_main);
 
-        root = new FrameLayout(this);
-        root.setBackgroundColor(bg);
-        web = new WebView(this);
-        web.setBackgroundColor(bg);
-        root.addView(web, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        setContentView(root);
+        preview = findViewById(R.id.preview);
+        empty = findViewById(R.id.empty);
+        progress = findViewById(R.id.progress);
+        rotateBtn = findViewById(R.id.rotate);
+        meta = findViewById(R.id.meta);
+        out = findViewById(R.id.out);
+        alertMsg = findViewById(R.id.alertMsg);
+        alertSwitch = findViewById(R.id.alertSwitch);
 
-        setUpEdgeToEdge(dark, bg);
-        configureWebView();
-        web.loadUrl(START_URL);
+        setUpEdgeToEdge();
+
+        findViewById(R.id.camBtn).setOnClickListener(v -> takePhoto());
+        findViewById(R.id.galBtn).setOnClickListener(v -> pickImage());
+        rotateBtn.setOnClickListener(v -> {
+            if (busy || current == null) return;
+            rotation = (rotation + 90) % 360;
+            recognize();
+        });
+        findViewById(R.id.copyBtn).setOnClickListener(v -> copyText());
+        findViewById(R.id.shareBtn).setOnClickListener(v -> shareText());
+
+        setSwitch(ScreenshotJob.isEnabled(this) && ScreenshotJob.hasMediaPermission(this));
+        alertSwitch.setOnCheckedChangeListener((CompoundButton b, boolean on) -> {
+            if (!settingSwitch) onAlertsToggled(on);
+        });
+
         handleIncoming(getIntent());
         ScreenshotJob.schedule(this); // re-arm if enabled
+    }
+
+    private TextRecognizer recognizer() {
+        if (recognizer == null) recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        return recognizer;
+    }
+
+    // ---------------------------------------------------------------- edge-to-edge
+    @SuppressWarnings("deprecation")
+    private void setUpEdgeToEdge() {
+        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        View root = findViewById(R.id.root);
+        final int pl = root.getPaddingLeft(), pt = root.getPaddingTop(),
+                pr = root.getPaddingRight(), pb = root.getPaddingBottom();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(pl + i.left, pt + i.top, pr + i.right, pb + i.bottom);
+                return WindowInsets.CONSUMED;
+            });
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(dark ? 0 : light, light);
+            }
+        } else {
+            int bgColor = getColor(R.color.app_bg);
+            getWindow().setStatusBarColor(bgColor);
+            getWindow().setNavigationBarColor(bgColor);
+            if (!dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+    }
+
+    // ---------------------------------------------------------------- inputs
+    private void takePhoto() {
+        if (busy) return;
+        File f = CaptureProvider.file(this);
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+        Uri u = CaptureProvider.uri();
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        i.putExtra(MediaStore.EXTRA_OUTPUT, u);
+        i.setClipData(ClipData.newRawUri("", u));
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(i, REQ_CAPTURE);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toast("No camera app found — use Gallery instead");
+        }
+    }
+
+    private void pickImage() {
+        if (busy) return;
+        Intent i;
+        if (Build.VERSION.SDK_INT >= 33) {
+            i = new Intent(MediaStore.ACTION_PICK_IMAGES); // system photo picker, no permission
+            i.setType("image/*");
+        } else {
+            i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+        }
+        try {
+            startActivityForResult(i, REQ_PICK);
+        } catch (ActivityNotFoundException e) {
+            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+            fallback.addCategory(Intent.CATEGORY_OPENABLE);
+            fallback.setType("image/*");
+            try { startActivityForResult(fallback, REQ_PICK); } catch (ActivityNotFoundException e2) {
+                toast("No photo picker available");
+            }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        if (code == REQ_PICK) {
+            if (result == RESULT_OK && data != null && data.getData() != null) loadImage(data.getData(), null);
+            return;
+        }
+        if (code == REQ_CAPTURE) {
+            File f = CaptureProvider.file(this);
+            if (result == RESULT_OK && f.exists() && f.length() > 0) loadImage(null, f);
+            return;
+        }
+        super.onActivityResult(code, result, data);
     }
 
     @Override
@@ -107,17 +211,7 @@ public class MainActivity extends Activity {
         handleIncoming(intent);
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        // Permission may have been revoked in Settings while we were away.
-        if (ScreenshotJob.isEnabled(this) && !ScreenshotJob.hasMediaPermission(this)) {
-            ScreenshotJob.setEnabled(this, false);
-            reportAlerts(false, "Photo access was turned off, so screenshot alerts are off");
-        }
-    }
-
-    // ---- Share → OCR Scanner, and taps on screenshot notifications ----
+    /** Share → OCR Scanner, or a tap on a screenshot notification. */
     @SuppressWarnings("deprecation")
     private void handleIncoming(Intent intent) {
         if (intent == null) return;
@@ -139,323 +233,188 @@ public class MainActivity extends Activity {
             if (nm != null && id != 0) nm.cancel(id);
         }
         if (uri == null || !"content".equals(uri.getScheme())) return;
-        sharedUri = uri;
-        sharedToken++;
-        if (pageLoaded) deliverShared(); else sharedPending = true;
         intent.setAction(null); // don't re-scan on recreate
+        loadImage(uri, null);
     }
 
-    private void deliverShared() {
-        sharedPending = false;
-        web.evaluateJavascript("window.openSharedImage && window.openSharedImage('https://"
-                + HOST + SHARED_PREFIX + sharedToken + "')", null);
-    }
-
-    private boolean isDarkMode() {
-        int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        return mode == Configuration.UI_MODE_NIGHT_YES;
-    }
-
-    // ---- Edge-to-edge (enforced for apps targeting API 35+) ----
-    @SuppressWarnings("deprecation")
-    private void setUpEdgeToEdge(boolean dark, int bg) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            getWindow().setDecorFitsSystemWindows(false);
-            root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
-                @Override
-                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
-                    android.graphics.Insets bars = insets.getInsets(
-                            WindowInsets.Type.systemBars()
-                                    | WindowInsets.Type.displayCutout()
-                                    | WindowInsets.Type.ime());
-                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                    return WindowInsets.CONSUMED;
-                }
-            });
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
-                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                c.setSystemBarsAppearance(dark ? 0 : light, light);
-            }
-        } else {
-            getWindow().setStatusBarColor(bg);
-            getWindow().setNavigationBarColor(bg);
-            if (!dark) {
-                getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-            }
-        }
-    }
-
-    // ---- WebView lockdown ----
-    private void configureWebView() {
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);           // the UI and OCR engine are JavaScript
-        s.setDomStorageEnabled(false);          // nothing is stored
-        s.setDatabaseEnabled(false);
-        s.setAllowFileAccess(false);            // no file:// access
-        s.setAllowContentAccess(false);         // no content:// URL loading (picker uses its own channel)
-        s.setGeolocationEnabled(false);
-        s.setSupportMultipleWindows(false);
-        s.setJavaScriptCanOpenWindowsAutomatically(false);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setMediaPlaybackRequiresUserGesture(false); // camera preview <video>
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setSaveFormData(false);
-        if (Build.VERSION.SDK_INT >= 26) {
-            // Safe Browsing checks remote URLs; this app only ever shows its own bundled page,
-            // and turning it off keeps the app from contacting any server at all.
-            s.setSafeBrowsingEnabled(false);
-        }
-        WebView.setWebContentsDebuggingEnabled(false);
-
-        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        web.setWebViewClient(new LocalOnlyClient());
-        web.setWebChromeClient(new Chrome());
-    }
-
-    /** True only when the WebView is showing our own bundled page. Call on the UI thread. */
-    private boolean isTrustedPage() {
-        String url = web.getUrl();
-        return url != null && HOST.equals(Uri.parse(url).getHost())
-                && "https".equals(Uri.parse(url).getScheme());
-    }
-
-    // ---- Serve bundled assets; block everything else ----
-    private class LocalOnlyClient extends WebViewClient {
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-            Uri u = req.getUrl();
-            if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost())) return empty(403, "Offline app");
-            if (!"GET".equalsIgnoreCase(req.getMethod())) return empty(405, "Method Not Allowed");
-            String path = u.getPath();
-            if (path == null || path.equals("/")) path = "/index.html";
-            if (path.contains("..")) return empty(400, "Bad Request");
-            if (path.startsWith(SHARED_PREFIX)) return serveShared(path);
+    // ---------------------------------------------------------------- decode + recognize
+    private void loadImage(final Uri uri, final File file) {
+        final int gen = ++generation;
+        busy = true;
+        showWorking();
+        bg.execute(() -> {
+            Bitmap b = null;
             try {
-                InputStream in;
-                try {
-                    in = getAssets().open("www" + path);
-                } catch (IOException notFound) {
-                    // The Gradle build un-gzips "*.gz" assets and drops the extension.
-                    // The OCR engine checks the gzip header itself, so plain data is fine.
-                    if (!path.endsWith(".gz")) throw notFound;
-                    in = getAssets().open("www" + path.substring(0, path.length() - 3));
-                }
-                WebResourceResponse r = new WebResourceResponse(mime(path), null, in);
-                Map<String, String> h = new HashMap<String, String>();
-                h.put("Access-Control-Allow-Origin", "https://" + HOST);
-                h.put("Cache-Control", "no-store");
-                h.put("X-Content-Type-Options", "nosniff");
-                h.put("Cross-Origin-Resource-Policy", "same-origin");
-                h.put("Referrer-Policy", "no-referrer");
-                h.put("Permissions-Policy", "geolocation=(), microphone=(), payment=(), usb=()");
-                r.setResponseHeaders(h);
-                return r;
-            } catch (IOException e) {
-                return empty(404, "Not Found");
+                b = decode(uri, file);
+            } catch (Throwable e) {
+                // reported below
             }
-        }
-
-        private WebResourceResponse serveShared(String path) {
-            Uri uri = sharedUri;
-            if (uri == null || !path.equals(SHARED_PREFIX + sharedToken)) return empty(404, "Not Found");
-            try {
-                InputStream in = getContentResolver().openInputStream(uri);
-                if (in == null) return empty(404, "Not Found");
-                String type = getContentResolver().getType(uri);
-                if (type == null || !type.startsWith("image/")) type = "image/jpeg";
-                WebResourceResponse r = new WebResourceResponse(type, null, in);
-                Map<String, String> h = new HashMap<String, String>();
-                h.put("Cache-Control", "no-store");
-                h.put("X-Content-Type-Options", "nosniff");
-                r.setResponseHeaders(h);
-                return r;
-            } catch (Exception e) {
-                return empty(404, "Not Found");
-            }
-        }
-
-        @Override
-        public void onPageFinished(WebView view, String url) {
-            if (url != null && HOST.equals(Uri.parse(url).getHost())) {
-                pageLoaded = true;
-                if (sharedPending) deliverShared();
-            }
-        }
-
-        @Override
-        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-            return !HOST.equals(req.getUrl().getHost()); // never navigate away
-        }
-
-        private WebResourceResponse empty(int code, String reason) {
-            WebResourceResponse r = new WebResourceResponse("text/plain", "utf-8",
-                    new ByteArrayInputStream(new byte[0]));
-            r.setStatusCodeAndReasonPhrase(code, reason);
-            return r;
-        }
-
-        private String mime(String p) {
-            if (p.endsWith(".html")) return "text/html";
-            if (p.endsWith(".js")) return "text/javascript";
-            if (p.endsWith(".css")) return "text/css";
-            if (p.endsWith(".wasm")) return "application/wasm";
-            if (p.endsWith(".svg")) return "image/svg+xml";
-            if (p.endsWith(".png")) return "image/png";
-            return "application/octet-stream"; // language models
-        }
-    }
-
-    // ---- Camera permission + image picker ----
-    private class Chrome extends WebChromeClient {
-        @Override
-        public void onPermissionRequest(final PermissionRequest request) {
-            runOnUiThread(new Runnable() { @Override public void run() {
-                Uri origin = request.getOrigin();
-                boolean trusted = origin != null && HOST.equals(origin.getHost());
-                boolean onlyCamera = request.getResources().length == 1
-                        && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(request.getResources()[0]);
-                if (!trusted || !onlyCamera) { request.deny(); return; }
-                if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    request.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-                } else {
-                    if (pendingPermission != null) pendingPermission.deny();
-                    pendingPermission = request;
-                    requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
-                }
-            }});
-        }
-
-        @Override
-        public void onPermissionRequestCanceled(PermissionRequest request) {
-            if (pendingPermission == request) pendingPermission = null;
-        }
-
-        @Override
-        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
-            if (fileCallback != null) fileCallback.onReceiveValue(null);
-            fileCallback = cb;
-            Intent i;
-            if (Build.VERSION.SDK_INT >= 33) {
-                // System photo picker: no storage permission, user picks exactly one image.
-                i = new Intent(MediaStore.ACTION_PICK_IMAGES);
-                i.setType("image/*");
-            } else {
-                i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
-            }
-            try {
-                startActivityForResult(i, REQ_FILE);
-            } catch (ActivityNotFoundException e) {
-                try {
-                    Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
-                    fallback.addCategory(Intent.CATEGORY_OPENABLE);
-                    fallback.setType("image/*");
-                    startActivityForResult(fallback, REQ_FILE);
-                } catch (ActivityNotFoundException e2) {
-                    fileCallback = null;
-                    return false;
-                }
-            }
-            return true;
-        }
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
-        if (code == REQ_ALERTS) { finishEnablingAlerts(); return; }
-        if (code == REQ_CAMERA && pendingPermission != null) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingPermission.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            } else {
-                pendingPermission.deny();
-            }
-            pendingPermission = null;
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int code, int result, Intent data) {
-        if (code == REQ_FILE && fileCallback != null) {
-            Uri[] uris = null;
-            if (result == RESULT_OK && data != null && data.getData() != null) {
-                uris = new Uri[]{data.getData()};
-            }
-            fileCallback.onReceiveValue(uris);
-            fileCallback = null;
-            return;
-        }
-        super.onActivityResult(code, result, data);
-    }
-
-    // ---- Copy / share / camera state from JS (only honoured for our own page) ----
-    private class Bridge {
-        @JavascriptInterface
-        public void copy(final String text) {
-            if (text == null) return;
-            runOnUiThread(new Runnable() { @Override public void run() {
-                if (!isTrustedPage()) return;
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                ClipData clip = ClipData.newPlainText("OCR text", text);
-                if (Build.VERSION.SDK_INT >= 24) {
-                    // Scanned text can contain personal data: keep it out of the clipboard preview.
-                    PersistableBundle extras = new PersistableBundle();
-                    extras.putBoolean(Build.VERSION.SDK_INT >= 33
-                            ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE", true);
-                    clip.getDescription().setExtras(extras);
-                }
-                cm.setPrimaryClip(clip);
-            }});
-        }
-
-        @JavascriptInterface
-        public void share(final String text) {
-            if (text == null) return;
-            runOnUiThread(new Runnable() { @Override public void run() {
-                if (!isTrustedPage()) return;
-                String t = text.length() > MAX_SHARE_CHARS ? text.substring(0, MAX_SHARE_CHARS) : text;
-                Intent i = new Intent(Intent.ACTION_SEND);
-                i.setType("text/plain");
-                i.putExtra(Intent.EXTRA_TEXT, t);
-                startActivity(Intent.createChooser(i, "Share text"));
-            }});
-        }
-
-        @JavascriptInterface
-        public boolean getScreenshotAlerts() {
-            return ScreenshotJob.isEnabled(MainActivity.this) && ScreenshotJob.hasMediaPermission(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void setScreenshotAlerts(final boolean on) {
-            runOnUiThread(new Runnable() { @Override public void run() {
-                if (!isTrustedPage()) return;
-                if (!on) {
-                    ScreenshotJob.setEnabled(MainActivity.this, false);
-                    reportAlerts(false, null);
+            final Bitmap decoded = b;
+            main.post(() -> {
+                if (gen != generation || isDestroyed()) return;
+                if (decoded == null) {
+                    busy = false;
+                    progress.setVisibility(View.GONE);
+                    meta.setText("Couldn't open that image");
                     return;
                 }
-                List<String> need = missingAlertPermissions();
-                if (need.isEmpty()) { finishEnablingAlerts(); return; }
-                requestPermissions(need.toArray(new String[0]), REQ_ALERTS);
-            }});
-        }
+                current = decoded;
+                rotation = 0;
+                busy = false;
+                recognize();
+            });
+        });
+    }
 
-        @JavascriptInterface
-        public void setCameraOpen(final boolean open) {
-            runOnUiThread(new Runnable() { @Override public void run() {
-                if (!isTrustedPage()) return;
-                cameraOpen = open;
-                updateBackCallback();
-            }});
+    private Bitmap decode(Uri uri, File file) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.Source src = file != null
+                    ? ImageDecoder.createSource(file)
+                    : ImageDecoder.createSource(getContentResolver(), uri);
+            // ImageDecoder applies EXIF rotation automatically.
+            return ImageDecoder.decodeBitmap(src, (decoder, info, s) -> {
+                int w = info.getSize().getWidth(), h = info.getSize().getHeight();
+                int max = Math.max(w, h);
+                if (max > MAX_SIDE) {
+                    float k = (float) MAX_SIDE / max;
+                    decoder.setTargetSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+                }
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        }
+        // Android 7–8: BitmapFactory + manual EXIF rotation
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = open(uri, file)) { BitmapFactory.decodeStream(in, null, o); }
+        int sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / sample > MAX_SIDE) sample *= 2;
+        BitmapFactory.Options o2 = new BitmapFactory.Options();
+        o2.inSampleSize = sample;
+        Bitmap b;
+        try (InputStream in = open(uri, file)) { b = BitmapFactory.decodeStream(in, null, o2); }
+        if (b == null) return null;
+        int deg = 0;
+        try (InputStream in = open(uri, file)) {
+            int ori = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            if (ori == ExifInterface.ORIENTATION_ROTATE_90) deg = 90;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_180) deg = 180;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_270) deg = 270;
+        } catch (Exception ignored) { }
+        return deg == 0 ? b : rotate(b, deg);
+    }
+
+    private InputStream open(Uri uri, File file) throws Exception {
+        return file != null ? new java.io.FileInputStream(file) : getContentResolver().openInputStream(uri);
+    }
+
+    private static Bitmap rotate(Bitmap b, int deg) {
+        Matrix m = new Matrix();
+        m.postRotate(deg);
+        return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+    }
+
+    private void recognize() {
+        if (current == null) return;
+        final int gen = generation;
+        final Bitmap img = rotation == 0 ? current : rotate(current, rotation);
+        preview.setImageBitmap(img);
+        preview.setVisibility(View.VISIBLE);
+        empty.setVisibility(View.GONE);
+        rotateBtn.setVisibility(View.VISIBLE);
+        busy = true;
+        showWorking();
+        final long t0 = SystemClock.elapsedRealtime();
+        recognizer().process(InputImage.fromBitmap(img, 0))
+                .addOnSuccessListener(text -> {
+                    if (gen != generation) return;
+                    showResult(format(text), SystemClock.elapsedRealtime() - t0);
+                })
+                .addOnFailureListener(e -> {
+                    if (gen != generation) return;
+                    busy = false;
+                    progress.setVisibility(View.GONE);
+                    meta.setText("Something went wrong: " + e.getMessage());
+                });
+    }
+
+    /** Blocks in reading order, separated by a blank line; lines kept as recognized. */
+    private static String format(Text text) {
+        StringBuilder sb = new StringBuilder();
+        for (Text.TextBlock block : text.getTextBlocks()) {
+            String t = block.getText().trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append("\n\n");
+            sb.append(t);
+        }
+        return sb.toString();
+    }
+
+    private void showWorking() {
+        progress.setVisibility(View.VISIBLE);
+        meta.setText("Working…");
+    }
+
+    private void showResult(String text, long ms) {
+        busy = false;
+        progress.setVisibility(View.GONE);
+        out.setText(text);
+        if (text.isEmpty()) {
+            meta.setText("No text found — try a sharper, closer shot");
+        } else {
+            int words = text.trim().split("\\s+").length;
+            meta.setText(words + (words == 1 ? " word" : " words") + " · "
+                    + String.format(java.util.Locale.US, "%.1fs", ms / 1000.0));
         }
     }
 
-    // ---- Screenshot alerts (opt-in) ----
+    // ---------------------------------------------------------------- copy / share
+    private void copyText() {
+        String text = out.getText().toString();
+        if (text.isEmpty()) { toast("Nothing to copy yet"); return; }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip = ClipData.newPlainText("OCR text", text);
+        // Scanned text can contain personal data: keep it out of the clipboard preview.
+        PersistableBundle extras = new PersistableBundle();
+        extras.putBoolean(Build.VERSION.SDK_INT >= 33
+                ? ClipDescription.EXTRA_IS_SENSITIVE : "android.content.extra.IS_SENSITIVE", true);
+        clip.getDescription().setExtras(extras);
+        cm.setPrimaryClip(clip);
+        if (Build.VERSION.SDK_INT < 33) toast("Copied"); // Android 13+ shows its own confirmation
+    }
+
+    private void shareText() {
+        String text = out.getText().toString();
+        if (text.isEmpty()) { toast("Nothing to share yet"); return; }
+        if (text.length() > MAX_SHARE_CHARS) text = text.substring(0, MAX_SHARE_CHARS);
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(i, "Share text"));
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    // ---------------------------------------------------------------- screenshot alerts
+    private void setSwitch(boolean on) {
+        settingSwitch = true;
+        alertSwitch.setChecked(on);
+        settingSwitch = false;
+    }
+
+    private void onAlertsToggled(boolean on) {
+        if (!on) {
+            ScreenshotJob.setEnabled(this, false);
+            reportAlerts(false, null);
+            return;
+        }
+        List<String> need = missingAlertPermissions();
+        if (need.isEmpty()) { finishEnablingAlerts(); return; }
+        alertMsg.setText("Asking for permission…");
+        requestPermissions(need.toArray(new String[0]), REQ_ALERTS);
+    }
+
     private List<String> missingAlertPermissions() {
-        List<String> need = new ArrayList<String>();
+        List<String> need = new ArrayList<>();
         if (!ScreenshotJob.hasMediaPermission(this)) {
             if (Build.VERSION.SDK_INT >= 33) {
                 need.add(Manifest.permission.READ_MEDIA_IMAGES);
@@ -468,12 +427,18 @@ public class MainActivity extends Activity {
         return need;
     }
 
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        if (code == REQ_ALERTS) finishEnablingAlerts();
+    }
+
     private void finishEnablingAlerts() {
         boolean media = ScreenshotJob.hasMediaPermission(this);
         boolean notif = ScreenshotJob.hasNotificationPermission(this);
         if (media && notif) {
             ScreenshotJob.setEnabled(this, true);
             reportAlerts(true, null);
+            toast("Screenshot alerts on");
             return;
         }
         ScreenshotJob.setEnabled(this, false);
@@ -487,7 +452,6 @@ public class MainActivity extends Activity {
         } else {
             msg = "Needs notification permission.";
         }
-        // If Android won't show the prompt again (denied twice), send the user to App info.
         boolean canAskAgain = false;
         for (String p : missingAlertPermissions()) {
             if (shouldShowRequestPermissionRationale(p)) canAskAgain = true;
@@ -501,57 +465,34 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void reportAlerts(boolean on, String message) {
-        if (web == null) return;
-        String m = message == null ? "null" : "'" + message.replace("\\", "\\\\").replace("'", "\\'") + "'";
-        web.evaluateJavascript("window.onScreenshotAlerts && window.onScreenshotAlerts(" + on + "," + m + ")", null);
-    }
-
-    // ---- Back handling: predictive back on API 33+, legacy below ----
-    private void updateBackCallback() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        OnBackInvokedDispatcher d = getOnBackInvokedDispatcher();
-        if (cameraOpen && cameraBackCallback == null) {
-            OnBackInvokedCallback cb = new OnBackInvokedCallback() {
-                @Override public void onBackInvoked() { closeCameraFromNative(); }
-            };
-            d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
-            cameraBackCallback = cb;
-        } else if (!cameraOpen && cameraBackCallback != null) {
-            d.unregisterOnBackInvokedCallback((OnBackInvokedCallback) cameraBackCallback);
-            cameraBackCallback = null;
+    private void reportAlerts(boolean on, String warning) {
+        setSwitch(on);
+        if (warning != null) {
+            alertMsg.setText(warning);
+            alertMsg.setTextColor(getColor(R.color.danger));
+        } else {
+            alertMsg.setText(on ? R.string.alerts_on : R.string.alerts_default);
+            alertMsg.setTextColor(getColor(R.color.muted));
         }
     }
 
-    private void closeCameraFromNative() {
-        web.evaluateJavascript("window.onBackPressed && window.onBackPressed()", null);
-    }
-
     @Override
-    @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        // Only reached on Android 12L and below (predictive back handles 13+).
-        if (cameraOpen) { closeCameraFromNative(); return; }
-        super.onBackPressed();
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        // Release the camera when the app leaves the screen.
-        if (cameraOpen) closeCameraFromNative();
+    protected void onResume() {
+        super.onResume();
+        // Permission may have been revoked in Settings while we were away.
+        if (ScreenshotJob.isEnabled(this) && !ScreenshotJob.hasMediaPermission(this)) {
+            ScreenshotJob.setEnabled(this, false);
+            reportAlerts(false, "Photo access was turned off, so screenshot alerts are off");
+        } else if (alertSwitch.isChecked() != ScreenshotJob.isEnabled(this)) {
+            reportAlerts(ScreenshotJob.isEnabled(this), null);
+        }
     }
 
     @Override
     protected void onDestroy() {
-        if (pendingPermission != null) { pendingPermission.deny(); pendingPermission = null; }
-        if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
-        if (web != null) {
-            web.removeJavascriptInterface("AndroidBridge");
-            root.removeView(web);
-            web.destroy();
-            web = null;
-        }
+        generation++;
+        bg.shutdownNow();
+        if (recognizer != null) recognizer.close();
         super.onDestroy();
     }
 }

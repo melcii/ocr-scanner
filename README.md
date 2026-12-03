@@ -6,13 +6,15 @@ Point your camera at a page, sign or screenshot and get the text out of it. The 
 
 ## Features
 
-- **Scan with the camera** (with flash) or **pick an image** from your gallery
-- **English, Turkish, or both** at once
+- **Take a photo** with your phone's camera or **pick an image** from your gallery
+- **Reads English, Turkish** and other Latin-alphabet languages automatically, including screenshots and dark mode
 - **Rotate** the image before scanning
 - **Edit, copy or share** the text it finds
 - **Share to OCR Scanner** from any app, such as the screenshot preview, to scan an image right away
 - **Screenshot alerts** (optional, off by default): after you take a screenshot, a notification offers to scan it
-- **Private by design**: no internet access, no accounts, no ads, no tracking
+- **Private by design**: the app has no internet permission, so Android blocks it from going online. No accounts, no ads, no tracking
+
+Text recognition uses Google ML Kit with the model built into the app, running entirely on your phone.
 
 ## Download
 

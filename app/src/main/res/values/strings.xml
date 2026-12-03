@@ -1,4 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OCR Scanner</string>
+    <string name="on_device">On-device</string>
+    <string name="empty_hint">Take a photo or pick an image\nto pull the text out of it.</string>
+    <string name="camera">Camera</string>
+    <string name="gallery">Gallery</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="rotate">Rotate</string>
+    <string name="reading">Reading text…</string>
+    <string name="extracted">Extracted text</string>
+    <string name="out_hint">Recognized text will appear here. You can edit it before copying.</string>
+    <string name="alerts_title">Screenshot alerts</string>
+    <string name="alerts_default">Offer to scan right after you take a screenshot</string>
+    <string name="alerts_on">On — you\'ll get a notification after each screenshot</string>
 </resources>

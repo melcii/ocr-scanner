@@ -1,5 +1,1 @@
-# Methods called from JavaScript must keep their names.
--keepclassmembers class org.localocr.scanner.MainActivity$Bridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keepattributes JavascriptInterface
+# ML Kit ships its own consumer rules. Nothing app-specific needs keeping.

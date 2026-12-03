@@ -2,12 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Required by the WebView plumbing only. MainActivity refuses every request that is
-         not to the app's own bundled files, so nothing leaves the device. -->
-    <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Asked at runtime, only when you tap "Camera". -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- NO internet: strip it even if a library asks for it, so Android blocks every
+         connection from this app. Text recognition runs on the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
     <!-- Only for the optional "Screenshot alerts" setting (off by default, asked at runtime). -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -15,6 +12,9 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Photos are taken by the phone's own camera app, so no camera permission is needed. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:label="@string/app_name"
@@ -27,12 +27,7 @@
         android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         android:resizeableActivity="true"
-        android:hardwareAccelerated="true"
         tools:targetApi="37">
-
-        <!-- Opt-in WebView hardening flags read by Android System WebView. -->
-        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
-        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
         <activity
             android:name=".MainActivity"
@@ -51,6 +46,13 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- Gives the camera app one private file to save the photo into. -->
+        <provider
+            android:name=".CaptureProvider"
+            android:authorities="org.localocr.scanner.capture"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Runs only when Android reports a new image; nothing runs in between. -->
         <service

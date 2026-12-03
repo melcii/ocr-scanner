@@ -1,2 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><color name="app_bg">#f4f5f8</color></resources>
+<resources>
+    <color name="app_bg">#F4F5F8</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface2">#EEF0F4</color>
+    <color name="line">#E1E4EA</color>
+    <color name="text">#14171C</color>
+    <color name="muted">#677083</color>
+    <color name="accent">#2F6FE4</color>
+    <color name="accent_ink">#FFFFFF</color>
+    <color name="ok">#13A46F</color>
+    <color name="ok_line">#6613A46F</color>
+    <color name="danger">#D64545</color>
+    <color name="ripple">#1F000000</color>
+</resources>
