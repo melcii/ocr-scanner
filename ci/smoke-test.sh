@@ -7,7 +7,7 @@ R=results; mkdir -p $R
 fail=0
 note() { echo "$*" | tee -a $R/summary.txt; }
 
-adb install -r OCRScanner.apk || { note "FAIL: install"; exit 1; }
+adb install -r OCRScanner-x86_64.apk || { note "FAIL: install"; exit 1; }
 adb shell dumpsys package $PKG > $R/dumpsys.txt
 if grep -q "android.permission.INTERNET" $R/dumpsys.txt; then note "FAIL: INTERNET permission present"; fail=1
 else note "OK: no INTERNET permission"; fi

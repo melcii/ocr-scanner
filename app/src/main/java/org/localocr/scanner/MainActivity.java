@@ -337,14 +337,30 @@ public class MainActivity extends Activity {
                 });
     }
 
-    /** Blocks in reading order, separated by a blank line; lines kept as recognized. */
+    /**
+     * Blocks in reading order. Blocks that sit close together (like lines in a screenshot)
+     * are joined with a line break; a real gap (a new paragraph or card) gets a blank line.
+     */
     private static String format(Text text) {
         StringBuilder sb = new StringBuilder();
+        android.graphics.Rect prev = null;
+        int prevLineH = 0;
         for (Text.TextBlock block : text.getTextBlocks()) {
             String t = block.getText().trim();
             if (t.isEmpty()) continue;
-            if (sb.length() > 0) sb.append("\n\n");
+            android.graphics.Rect box = block.getBoundingBox();
+            int lineH = prevLineH;
+            if (!block.getLines().isEmpty() && block.getLines().get(0).getBoundingBox() != null) {
+                lineH = block.getLines().get(0).getBoundingBox().height();
+            }
+            if (sb.length() > 0) {
+                boolean close = prev != null && box != null && lineH > 0
+                        && box.top - prev.bottom < lineH * 0.9;
+                sb.append(close ? "\n" : "\n\n");
+            }
             sb.append(t);
+            prev = box;
+            prevLineH = lineH;
         }
         return sb.toString();
     }

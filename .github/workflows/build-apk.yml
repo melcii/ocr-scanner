@@ -38,8 +38,16 @@ jobs:
           echo "Native libs:"; unzip -l "$APK" | grep "\.so$" || true
           ls -la "$APK"
           cp "$APK" OCRScanner.apk
+      - name: Build x86_64 copy for the emulator test
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          gradle :app:assembleRelease -Pabis=x86_64 --no-daemon
+          cp app/build/outputs/apk/release/*.apk OCRScanner-x86_64.apk
       - uses: actions/upload-artifact@v4
         with: { name: OCRScanner-apk, path: OCRScanner.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: OCRScanner-test-apk, path: OCRScanner-x86_64.apk }
       - name: Publish as "latest" release
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
@@ -59,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: OCRScanner-apk }
+        with: { name: OCRScanner-test-apk }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

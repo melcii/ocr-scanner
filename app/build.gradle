@@ -14,7 +14,8 @@ android {
         targetSdk 37
         versionCode 4
         versionName '2.0'
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        // Phones: ARM only. CI also builds an x86_64 copy (-Pabis=x86_64) for the emulator test.
+        ndk { abiFilters.addAll((project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').toString().split(',') as List) }
     }
 
     signingConfigs {
